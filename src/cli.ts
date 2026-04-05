@@ -22,6 +22,7 @@ import {
 import { formatClassificationSummary } from './bookmark-classify.js';
 import { classifyWithLlm, classifyDomainsWithLlm } from './bookmark-classify-llm.js';
 import { renderViz } from './bookmarks-viz.js';
+import { clusterBookmarks } from './bookmark-cluster.js';
 import { dataDir, ensureDataDir, isFirstRun, twitterBookmarksIndexPath } from './paths.js';
 import fs from 'node:fs';
 
@@ -529,6 +530,55 @@ export function buildCli() {
       }
     }));
 
+  // ── cluster ────────────────────────────────────────────────────────────
+
+  program
+    .command('cluster')
+    .description('Discover sub-topic clusters within a category or domain')
+    .argument('[category]', 'Category to cluster (e.g. tool, technique)')
+    .option('--domain <domain>', 'Filter by domain')
+    .option('--no-cache', 'Force re-clustering (ignore cache)')
+    .option('--json', 'JSON output')
+    .action(safe(async (category: string | undefined, options) => {
+      if (!requireIndex()) return;
+      if (!category && !options.domain) {
+        console.log('  Specify a category or --domain to cluster.\n');
+        console.log('  Examples:');
+        console.log('    ft cluster tool');
+        console.log('    ft cluster --domain ai');
+        console.log('    ft cluster tool --domain ai');
+        process.exitCode = 1;
+        return;
+      }
+
+      const result = await clusterBookmarks({
+        category: category ? String(category) : undefined,
+        domain: options.domain ? String(options.domain) : undefined,
+        noCache: !options.cache, // commander inverts --no-cache to options.cache = false
+        onProgress: (msg: string) => process.stderr.write(`  ${msg}\n`),
+      });
+
+      if (result.clusters.length === 0) {
+        console.log('  No clusters found. Check your category/domain filter.');
+        return;
+      }
+
+      if (options.json) {
+        console.log(JSON.stringify(result, null, 2));
+        return;
+      }
+
+      const total = result.clusters.reduce((s, c) => s + c.bookmarkCount, 0);
+      console.log(`\n  ${result.clusters.length} sub-topics found (${total} bookmarks):\n`);
+      for (const c of result.clusters) {
+        const oldest = c.dateRange.oldest.slice(0, 7); // YYYY-MM
+        const newest = c.dateRange.newest.slice(0, 7);
+        const range = oldest === newest ? oldest : `${oldest} to ${newest}`;
+        console.log(`  ${c.name.padEnd(45)} ${String(c.bookmarkCount).padStart(4)}  (${range})`);
+      }
+      console.log();
+    }));
+
   // ── index ───────────────────────────────────────────────────────────────
 
   program
@@ -644,7 +694,7 @@ export function buildCli() {
 
   const bookmarksAlias = program.command('bookmarks').description('(alias) Bookmark commands').helpOption(false);
   for (const cmd of ['sync', 'search', 'list', 'show', 'stats', 'viz', 'classify', 'classify-domains',
-    'categories', 'domains', 'index', 'auth', 'status', 'path', 'sample', 'fetch-media', 'delete']) {
+    'categories', 'domains', 'index', 'auth', 'status', 'path', 'sample', 'fetch-media', 'delete', 'cluster']) {
     bookmarksAlias.command(cmd).description(`Alias for: ft ${cmd}`).allowUnknownOption(true)
       .action(async () => {
         const args = ['node', 'ft', cmd, ...process.argv.slice(4)];
