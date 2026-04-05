@@ -571,8 +571,12 @@ export function buildCli() {
       const total = result.clusters.reduce((s, c) => s + c.bookmarkCount, 0);
       console.log(`\n  ${result.clusters.length} sub-topics found (${total} bookmarks):\n`);
       for (const c of result.clusters) {
-        const oldest = c.dateRange.oldest.slice(0, 7); // YYYY-MM
-        const newest = c.dateRange.newest.slice(0, 7);
+        const toMonth = (s: string) => {
+          const d = new Date(s);
+          return isNaN(d.getTime()) ? s.slice(0, 7) : d.toISOString().slice(0, 7);
+        };
+        const oldest = toMonth(c.dateRange.oldest);
+        const newest = toMonth(c.dateRange.newest);
         const range = oldest === newest ? oldest : `${oldest} to ${newest}`;
         console.log(`  ${c.name.padEnd(45)} ${String(c.bookmarkCount).padStart(4)}  (${range})`);
       }
