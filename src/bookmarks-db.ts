@@ -64,6 +64,16 @@ export interface BookmarkTimelineFilters {
   offset?: number;
 }
 
+export interface ClusterInputRow {
+  id: string;
+  text: string;
+  authorHandle: string | null;
+  links: string | null;
+  postedAt: string | null;
+  viewCount: number | null;
+  likeCount: number | null;
+}
+
 function parseJsonArray(value: unknown): string[] {
   if (typeof value !== 'string' || !value.trim()) return [];
   try {
@@ -444,6 +454,51 @@ export async function listBookmarks(
     const rows = db.exec(sql, params);
     if (!rows.length) return [];
     return rows[0].values.map((row) => mapTimelineRow(row));
+  } finally {
+    db.close();
+  }
+}
+
+export async function getBookmarksForClustering(
+  filter: { category?: string; domain?: string },
+): Promise<ClusterInputRow[]> {
+  const dbPath = twitterBookmarksIndexPath();
+  const db = await openDb(dbPath);
+  ensureMigrations(db);
+
+  try {
+    const conditions: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (filter.category) {
+      conditions.push(`categories LIKE ?`);
+      params.push(`%${filter.category}%`);
+    }
+    if (filter.domain) {
+      conditions.push(`domains LIKE ?`);
+      params.push(`%${filter.domain}%`);
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const sql = `
+      SELECT id, text, author_handle, links_json, posted_at, view_count, like_count
+      FROM bookmarks
+      ${where}
+      ORDER BY COALESCE(posted_at, bookmarked_at) DESC
+    `;
+
+    const rows = db.exec(sql, params);
+    if (!rows.length) return [];
+
+    return rows[0].values.map((r) => ({
+      id: r[0] as string,
+      text: r[1] as string,
+      authorHandle: r[2] as string | null,
+      links: r[3] as string | null,
+      postedAt: r[4] as string | null,
+      viewCount: r[5] as number | null,
+      likeCount: r[6] as number | null,
+    }));
   } finally {
     db.close();
   }
