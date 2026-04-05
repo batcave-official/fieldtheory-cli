@@ -218,3 +218,46 @@ describe('cluster cache', () => {
     delete process.env.FT_DATA_DIR;
   });
 });
+
+import { clusterBookmarks } from '../src/bookmark-cluster.js';
+
+describe('clusterBookmarks', () => {
+  test('returns ClusterResult with correct structure', async () => {
+    // This test requires a real LLM CLI — skip if not available
+    const { execFileSync } = await import('node:child_process');
+    let hasEngine = false;
+    try {
+      execFileSync('which', ['claude'], { stdio: 'ignore' });
+      hasEngine = true;
+    } catch { /* skip */ }
+    if (!hasEngine) {
+      // Skip gracefully when no LLM CLI available
+      return;
+    }
+
+    const cwd = await mkdtemp(path.join(tmpdir(), 'ft-cluster-int-'));
+    const records = [
+      { id: '1', tweetId: '1', url: 'https://x.com/a/1', text: 'MCP server tutorial', authorHandle: 'alice', syncedAt: '2026-04-01T00:00:00Z', postedAt: '2026-04-01T00:00:00Z' },
+      { id: '2', tweetId: '2', url: 'https://x.com/b/2', text: 'Another MCP guide', authorHandle: 'bob', syncedAt: '2026-03-15T00:00:00Z', postedAt: '2026-03-15T00:00:00Z' },
+      { id: '3', tweetId: '3', url: 'https://x.com/c/3', text: 'AI code editor review', authorHandle: 'charlie', syncedAt: '2026-03-01T00:00:00Z', postedAt: '2026-03-01T00:00:00Z' },
+    ];
+    const jsonl = records.map((r) => JSON.stringify(r)).join('\n') + '\n';
+    await writeFile(path.join(cwd, 'bookmarks.jsonl'), jsonl);
+    process.env.FT_DATA_DIR = cwd;
+    await buildIndex();
+
+    const result = await clusterBookmarks({});
+    assert.ok(result.clusteredAt);
+    assert.ok(result.clusters.length > 0);
+    for (const c of result.clusters) {
+      assert.ok(c.id);
+      assert.ok(c.name);
+      assert.ok(c.bookmarkIds.length > 0);
+      assert.ok(c.dateRange.oldest);
+      assert.ok(c.dateRange.newest);
+      assert.equal(c.bookmarkCount, c.bookmarkIds.length);
+    }
+
+    delete process.env.FT_DATA_DIR;
+  });
+});
