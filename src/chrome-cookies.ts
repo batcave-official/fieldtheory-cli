@@ -50,12 +50,24 @@ function getMacOSChromeKey(): Buffer {
  * Uses python3 with either gi.repository.Secret (libsecret) or dbus
  * (dbus-python). Falls back to the hardcoded "peanuts" password (Chrome v10).
  *
+ * Infers the browser (chrome/chromium/brave) from chromeUserDataDir to query
+ * the correct keyring entry. Falls back to trying all browsers if undetected.
+ *
  * Returns { v11, v10 } — v11 is the keyring-derived key (null if unavailable),
  * v10 is always the hardcoded "peanuts" key.
  */
-function getLinuxChromeKeys(): { v11: Buffer | null; v10: Buffer } {
+function inferBrowserFromPath(chromeUserDataDir: string): string | null {
+  const lower = chromeUserDataDir.toLowerCase();
+  if (lower.includes('brave')) return 'brave';
+  if (lower.includes('chromium')) return 'chromium';
+  if (lower.includes('chrome')) return 'chrome';
+  return null;
+}
+
+function getLinuxChromeKeys(chromeUserDataDir: string): { v11: Buffer | null; v10: Buffer } {
   const v10Key = pbkdf2Sync('peanuts', 'saltysalt', 1, 16, 'sha1');
-  const applications = ['chrome', 'chromium', 'brave'];
+  const detected = inferBrowserFromPath(chromeUserDataDir);
+  const applications = detected ? [detected] : ['chrome', 'chromium', 'brave'];
 
   for (const app of applications) {
     // Try gi.repository.Secret first (most reliable)
@@ -261,7 +273,7 @@ export function extractChromeXCookies(
   const networkDbPath = join(chromeUserDataDir, profileDirectory, 'Network', 'Cookies');
   const legacyDbPath = join(chromeUserDataDir, profileDirectory, 'Cookies');
   const dbPath = existsSync(networkDbPath) ? networkDbPath : legacyDbPath;
-  const key = os === 'darwin' ? getMacOSChromeKey() : getLinuxChromeKeys();
+  const key = os === 'darwin' ? getMacOSChromeKey() : getLinuxChromeKeys(chromeUserDataDir);
 
   let result = queryCookies(dbPath, '.x.com', ['ct0', 'auth_token']);
   if (result.cookies.length === 0) {

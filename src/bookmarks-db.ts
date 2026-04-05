@@ -853,17 +853,17 @@ export async function deleteByFilter(filters: {
     const ids: string[] = (rows[0]?.values ?? []).map((r) => r[0] as string);
     if (ids.length === 0) return { deleted: 0, ids: [] };
 
-    // Remove from JSONL cache first (source of truth)
+    // Delete from FTS index and main table first
+    db.run(`DELETE FROM bookmarks_fts WHERE rowid IN (SELECT rowid FROM bookmarks WHERE ${where})`, params);
+    db.run(`DELETE FROM bookmarks WHERE ${where}`, params);
+    saveDb(db, dbPath);
+
+    // Remove from JSONL cache (source of truth) after DB succeeds
     const cachePath = twitterBookmarksCachePath();
     const idSet = new Set(ids);
     const records = await readJsonLines<BookmarkRecord>(cachePath);
     const filtered = records.filter((r) => !idSet.has(r.id));
     await writeJsonLines(cachePath, filtered);
-
-    // Delete from FTS index and main table
-    db.run(`DELETE FROM bookmarks_fts WHERE rowid IN (SELECT rowid FROM bookmarks WHERE ${where})`, params);
-    db.run(`DELETE FROM bookmarks WHERE ${where}`, params);
-    saveDb(db, dbPath);
 
     return { deleted: ids.length, ids };
   } finally {
