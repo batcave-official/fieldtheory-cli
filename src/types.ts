@@ -63,6 +63,26 @@ export interface BookmarkRecord {
   ingestedVia?: 'api' | 'browser' | 'graphql';
 }
 
+export interface ClusterFilter {
+  category?: string;
+  domain?: string;
+}
+
+export interface ClusterEntry {
+  id: string;
+  name: string;
+  summary: string;
+  bookmarkCount: number;
+  bookmarkIds: string[];
+  dateRange: { oldest: string; newest: string };
+}
+
+export interface ClusterResult {
+  filter: ClusterFilter;
+  clusteredAt: string;
+  clusters: ClusterEntry[];
+}
+
 export interface BookmarkCacheMeta {
   provider: 'twitter';
   schemaVersion: number;
