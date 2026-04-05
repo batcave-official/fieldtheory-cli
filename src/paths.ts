@@ -48,6 +48,10 @@ export function twitterBookmarksIndexPath(): string {
   return path.join(dataDir(), 'bookmarks.db');
 }
 
+export function clusterCacheDir(): string {
+  return path.join(dataDir(), 'clusters');
+}
+
 export function isFirstRun(): boolean {
   return !fs.existsSync(twitterBookmarksCachePath());
 }

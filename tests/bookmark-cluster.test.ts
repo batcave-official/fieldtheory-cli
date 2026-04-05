@@ -6,6 +6,8 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildIndex, getBookmarksForClustering } from '../src/bookmarks-db.js';
+import { clusterCacheDir } from '../src/paths.js';
+import { computeCacheKey, readClusterCache, writeClusterCache } from '../src/bookmark-cluster.js';
 
 describe('cluster types', () => {
   test('ClusterEntry has required fields', () => {
@@ -95,6 +97,67 @@ describe('getBookmarksForClustering', () => {
     const rows = await getBookmarksForClustering({});
     assert.equal(rows[0].id, 'a'); // most recent first
     assert.equal(rows[2].id, 'c'); // oldest last
+    delete process.env.FT_DATA_DIR;
+  });
+});
+
+describe('cluster cache', () => {
+  test('computeCacheKey is deterministic for same inputs', () => {
+    const ids = ['a', 'b', 'c'];
+    const filter = { category: 'tool', domain: 'ai' };
+    const key1 = computeCacheKey(filter, ids);
+    const key2 = computeCacheKey(filter, ids);
+    assert.equal(key1, key2);
+  });
+
+  test('computeCacheKey changes when ids change', () => {
+    const filter = { category: 'tool' };
+    const key1 = computeCacheKey(filter, ['a', 'b']);
+    const key2 = computeCacheKey(filter, ['a', 'b', 'c']);
+    assert.notEqual(key1, key2);
+  });
+
+  test('computeCacheKey changes when filter changes', () => {
+    const ids = ['a', 'b'];
+    const key1 = computeCacheKey({ category: 'tool' }, ids);
+    const key2 = computeCacheKey({ category: 'security' }, ids);
+    assert.notEqual(key1, key2);
+  });
+
+  test('write then read returns same data', async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), 'ft-cache-'));
+    process.env.FT_DATA_DIR = cwd;
+
+    const result: import('../src/types.js').ClusterResult = {
+      filter: { category: 'tool' },
+      clusteredAt: '2026-04-05T12:00:00Z',
+      clusters: [
+        {
+          id: 'mcp',
+          name: 'MCP servers',
+          summary: 'Tools for MCP',
+          bookmarkCount: 3,
+          bookmarkIds: ['a', 'b', 'c'],
+          dateRange: { oldest: '2026-01-01', newest: '2026-04-01' },
+        },
+      ],
+    };
+    const cacheKey = 'test-key-abc';
+
+    await writeClusterCache(cacheKey, result);
+    const loaded = await readClusterCache(cacheKey);
+    assert.deepEqual(loaded, result);
+
+    delete process.env.FT_DATA_DIR;
+  });
+
+  test('readClusterCache returns null for missing cache', async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), 'ft-cache-'));
+    process.env.FT_DATA_DIR = cwd;
+
+    const loaded = await readClusterCache('nonexistent');
+    assert.equal(loaded, null);
+
     delete process.env.FT_DATA_DIR;
   });
 });
